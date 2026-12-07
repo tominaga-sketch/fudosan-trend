@@ -21,9 +21,17 @@ def score(p: dict) -> int:
     return m.get("like_count", 0) + 2 * m.get("retweet_count", 0) + 2 * m.get("quote_count", 0) + m.get("reply_count", 0)
 
 
+def trend_groups(day: dict) -> list[dict]:
+    return [g for g in day["groups"] if g.get("kind", "trend") == "trend"]
+
+
+def idea_groups(day: dict) -> list[dict]:
+    return [g for g in day["groups"] if g.get("kind") == "idea"]
+
+
 def word_counts(day: dict) -> dict:
     counts = {}
-    for g in day["groups"]:
+    for g in trend_groups(day):
         for w in g["words"]:
             parts = w.split()
             counts[w] = sum(1 for p in g["posts"] if all(x in p.get("text", "") for x in parts))
@@ -37,10 +45,10 @@ def load_days() -> list[dict]:
     return [json.loads(f.read_text(encoding="utf-8")) for f in files[-8:]]
 
 
-def unique_posts(day: dict) -> list[dict]:
+def unique_posts(day: dict, groups: list[dict] | None = None) -> list[dict]:
     """複数グループに同じ投稿が入ることがあるので、投稿IDで重複を除いて反応順に並べる。"""
     seen = {}
-    for g in day["groups"]:
+    for g in (trend_groups(day) if groups is None else groups):
         for p in g["posts"]:
             seen.setdefault(p["id"], {**p, "group": g["name"]})
     return sorted(seen.values(), key=score, reverse=True)
@@ -68,7 +76,7 @@ def build_numbers(days: list[dict]) -> tuple[str, list[dict]]:
     return "\n".join(lines), unique_posts(today)[:30]
 
 
-def ask_claude(date: str, table: str, top: list[dict], all_posts: list[dict]) -> str:
+def ask_claude(date: str, table: str, top: list[dict], all_posts: list[dict], ideas: str = "") -> str:
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         return "_（ANTHROPIC_API_KEY が未設定のため、AIの分析は省略しました）_"
@@ -92,6 +100,10 @@ def ask_claude(date: str, table: str, top: list[dict], all_posts: list[dict]) ->
 ### 投資家・大家が気にしていること
 ### 融資・金利まわりの空気感
 ### 自社への示唆（仕入れ・出口・発信ネタに使えそうな点を最大3つ）
+### 自社に取り入れられそうな仕組み（下の「ネタ」投稿から、社内システム・教材・見える化として真似できそうなものを最大3つ。何を作れば良いかを1文で）
+
+## ネタ（業務の仕組み・見える化・AI活用の投稿）
+{ideas}
 """
     r = requests.post(
         "https://api.anthropic.com/v1/messages",
@@ -107,7 +119,11 @@ def build_report(days: list[dict]) -> tuple[str, str]:
     today = days[-1]
     table, top = build_numbers(days)
     all_posts = unique_posts(today)
-    analysis = ask_claude(today["date"], table, top, all_posts)
+    idea_text = "\n".join(
+        f"- ♥{p.get('public_metrics', {}).get('like_count', 0)} {p.get('text', '').replace(chr(10), ' ')[:200]}"
+        for p in unique_posts(today, idea_groups(today))[:40]
+    )
+    analysis = ask_claude(today["date"], table, top, all_posts, idea_text)
 
     links = "\n".join(
         f"- [{p['group']}] ♥{p.get('public_metrics', {}).get('like_count', 0)} "
@@ -116,6 +132,13 @@ def build_report(days: list[dict]) -> tuple[str, str]:
         f"{p.get('text', '').replace(chr(10), ' ')[:80]}"
         for p in top[:10]
     )
+    ideas = unique_posts(today, idea_groups(today))
+    idea_links = "\n".join(
+        f"- [{p['group']}] ♥{p.get('public_metrics', {}).get('like_count', 0)} "
+        f"[@{p.get('username') or '?'}](https://x.com/{p.get('username') or 'i'}/status/{p['id']}) "
+        f"{p.get('text', '').replace(chr(10), ' ')[:100]}"
+        for p in ideas[:10]
+    ) or "（該当なし）"
     total = len(all_posts)
     title = f"不動産トレンド {today['date']}"
     body = f"""{analysis}
@@ -126,6 +149,9 @@ def build_report(days: list[dict]) -> tuple[str, str]:
 
 ## 反応の大きい投稿 TOP10
 {links}
+
+## 💡 ダブルに取り入れられそうなネタ TOP10
+{idea_links}
 """
     return title, body
 
