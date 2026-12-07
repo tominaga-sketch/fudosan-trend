@@ -1,0 +1,39 @@
+name: 不動産トレンド（毎朝）
+
+on:
+  schedule:
+    - cron: "47 21 * * *"   # 日本時間 毎朝6:47
+  workflow_dispatch:         # GitHub の画面から手動でも実行できる
+
+permissions:
+  contents: write   # 集めたデータを data/ に保存するため
+  issues: write     # レポートを Issue に投稿するため
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+
+      - name: Xから収集
+        env:
+          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+        run: python src/collect.py
+
+      - name: データを保存
+        run: |
+          git config user.name "trend-bot"
+          git config user.email "trend-bot@users.noreply.github.com"
+          git add data/
+          git commit -m "data: $(date +%F)" || echo "変更なし"
+          git push
+
+      - name: レポートをIssueに投稿
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python src/report.py
