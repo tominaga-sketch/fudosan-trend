@@ -69,7 +69,8 @@ def main() -> None:
     day = start.strftime("%Y-%m-%d")
 
     out = {"date": day, "groups": []}
-    for g in cfg["groups"]:
+    groups = [dict(g, kind="trend") for g in cfg["groups"]] + [dict(g, kind="idea") for g in cfg.get("idea_groups", [])]
+    for g in groups:
         query = build_query(g, cfg.get("common_filter", ""))
         print(f"[{g['name']}] {query}")
         posts, users = search(query, token, start, end, g.get("max_posts", 100))
@@ -77,7 +78,7 @@ def main() -> None:
             u = users.get(p.get("author_id"), {})
             p["username"] = u.get("username")
             p["followers"] = u.get("public_metrics", {}).get("followers_count")
-        out["groups"].append({"name": g["name"], "words": g["words"], "query": query, "posts": posts})
+        out["groups"].append({"name": g["name"], "kind": g["kind"], "words": g["words"], "query": query, "posts": posts})
         print(f"  {len(posts)}件")
 
     path = ROOT / "data" / f"{day}.json"
