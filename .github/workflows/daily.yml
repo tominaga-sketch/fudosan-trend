@@ -3,6 +3,7 @@ name: 不動産トレンド（毎朝）
 on:
   schedule:
     - cron: "47 21 * * *"   # 日本時間 毎朝6:47
+    - cron: "17 23 * * *"   # 予備：日本時間 8:17（6:47の分が動かなかった日だけ実行）
   workflow_dispatch:         # GitHub の画面から手動でも実行できる
 
 permissions:
@@ -14,17 +15,31 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: 前日分がもうあれば止める（二重取得の防止）
+        id: check
+        run: |
+          D=$(TZ=Asia/Tokyo date -d yesterday +%F)
+          if [ -f "data/$D.json" ]; then
+            echo "$D の分は取得済みなので終了します"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v5
+        if: steps.check.outputs.skip != 'true'
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+        if: steps.check.outputs.skip != 'true'
 
       - name: Xから収集
+        if: steps.check.outputs.skip != 'true'
         env:
           X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
         run: python src/collect.py
 
       - name: データを保存
+        if: steps.check.outputs.skip != 'true'
         run: |
           git config user.name "trend-bot"
           git config user.email "trend-bot@users.noreply.github.com"
@@ -33,6 +48,7 @@ jobs:
           git push
 
       - name: レポートをIssueに投稿
+        if: steps.check.outputs.skip != 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
