@@ -133,6 +133,8 @@ PROMPT = """あなたは「電脳軍師」。株式会社ダブルチーム（�
 
 def call_anthropic(prompt: str, key: str) -> str:
     # 新しい形式のキー（個人キー）は Authorization ヘッダー、古い形式は x-api-key で送る。両方試す。
+    # キーの形だけ確認（中身は出さない）
+    print(f"ANTHROPIC_API_KEY: 長さ={len(key)} sk-ant-で始まる={key.startswith('sk-ant-')} 空白を含む={any(c.isspace() for c in key)}")
     errors = []
     for headers in (
         {"Authorization": f"Bearer {key}", "anthropic-version": "2026-10-21"},
