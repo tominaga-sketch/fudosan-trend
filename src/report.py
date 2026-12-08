@@ -144,14 +144,29 @@ def call_anthropic(prompt: str, key: str) -> str:
 
 def call_github_models(prompt: str, token: str, model: str) -> str:
     """GitHub Actions に付いてくる GITHUB_TOKEN だけで使えるAI（追加のキー不要・無料枠）。"""
-    r = requests.post(
-        "https://models.github.ai/inference/chat/completions",
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 3000, "temperature": 0.3},
-        timeout=300,
-    )
-    r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"]
+    body = {"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 3000, "temperature": 0.3}
+    errors = []
+    for endpoint, name in (
+        ("https://models.github.ai/inference/chat/completions", model),
+        ("https://models.inference.ai.azure.com/chat/completions", model.split("/")[-1]),
+    ):
+        r = requests.post(
+            endpoint,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+            json={**body, "model": name},
+            timeout=300,
+        )
+        try:
+            data = r.json()
+            return data["choices"][0]["message"]["content"]
+        except Exception:
+            errors.append(f"{endpoint} status={r.status_code} body={r.text[:200]!r}")
+    raise RuntimeError(" / ".join(errors))
 
 
 def build_prompt(date: str, table: str, posts: list[dict], ideas: list[dict], budget: int | None) -> str:
