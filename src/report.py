@@ -132,14 +132,22 @@ PROMPT = """あなたは「電脳軍師」。株式会社ダブルチーム（�
 
 
 def call_anthropic(prompt: str, key: str) -> str:
-    r = requests.post(
-        "https://api.anthropic.com/v1/messages",
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-        json={"model": MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": prompt}]},
-        timeout=300,
-    )
-    r.raise_for_status()
-    return "".join(b.get("text", "") for b in r.json()["content"])
+    # 新しい形式のキー（個人キー）は Authorization ヘッダー、古い形式は x-api-key で送る。両方試す。
+    errors = []
+    for headers in (
+        {"Authorization": f"Bearer {key}", "anthropic-version": "2026-10-21"},
+        {"x-api-key": key, "anthropic-version": "2023-06-01"},
+    ):
+        r = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={**headers, "content-type": "application/json"},
+            json={"model": MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": prompt}]},
+            timeout=300,
+        )
+        if r.ok:
+            return "".join(b.get("text", "") for b in r.json()["content"])
+        errors.append(f"{list(headers)[0]}: {r.status_code} {r.text[:200]}")
+    raise RuntimeError(" / ".join(errors))
 
 
 def call_github_models(prompt: str, token: str, model: str) -> str:
