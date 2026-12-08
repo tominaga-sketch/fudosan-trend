@@ -178,7 +178,7 @@ def build_prompt(date: str, table: str, posts: list[dict], ideas: list[dict], bu
 
 
 def ask_claude(date: str, table: str, posts: list[dict], ideas: list[dict]) -> str:
-    key = os.environ.get("ANTHROPIC_API_KEY")
+    key = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()  # 貼り付け時の空白・改行を除く
     gh = os.environ.get("GITHUB_TOKEN")
     attempts = []
     if key:
