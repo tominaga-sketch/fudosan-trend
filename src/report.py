@@ -29,7 +29,14 @@ def idea_groups(day: dict) -> list[dict]:
     return [g for g in day["groups"] if g.get("kind") == "idea"]
 
 
+def has_real_counts(day: dict) -> bool:
+    return all("counts" in g for g in trend_groups(day))
+
+
 def word_counts(day: dict) -> dict:
+    """X全体の件数（counts）があればそれを、無ければ集めた投稿の中で数えた件数を返す。"""
+    if has_real_counts(day):
+        return {w: n for g in trend_groups(day) for w, n in g["counts"].items()}
     counts = {}
     for g in trend_groups(day):
         for w in g["words"]:
@@ -56,8 +63,11 @@ def unique_posts(day: dict, groups: list[dict] | None = None) -> list[dict]:
 
 def build_numbers(days: list[dict]) -> tuple[str, list[dict]]:
     today, past = days[-1], days[:-1]
+    real = has_real_counts(today)
+    past = [d for d in past if has_real_counts(d) == real]  # 数え方が違う日は比べない
     now = word_counts(today)
-    lines = ["| キーワード | 件数 | 過去平均 | 変化 |", "|---|---:|---:|---|"]
+    note = "X全体の件数" if real else "⚠️取得した投稿の中で数えた件数（X全体ではない）"
+    lines = [f"_{note}_", "", "| キーワード | 件数 | 過去平均 | 変化 |", "|---|---:|---:|---|"]
     for w, n in sorted(now.items(), key=lambda x: -x[1]):
         if past:
             avg = sum(word_counts(d).get(w, 0) for d in past) / len(past)
@@ -210,6 +220,8 @@ def ask_claude(date: str, table: str, posts: list[dict], ideas: list[dict]) -> s
 
 def trend_chart(days: list[dict]) -> str:
     """キーワード上位6つの推移を GitHub で表示できるグラフ（Mermaid）にする。"""
+    real = has_real_counts(days[-1])
+    days = [d for d in days if has_real_counts(d) == real]  # 数え方が違う日は混ぜない
     if len(days) < 2:
         return "_（推移グラフは2日分たまってから表示されます）_"
     latest = word_counts(days[-1])
