@@ -13,7 +13,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
-MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+MODEL = os.environ.get("CLAUDE_MODEL", "claude-opus-5-5")
 
 
 def score(p: dict) -> int:
@@ -76,82 +76,137 @@ def build_numbers(days: list[dict]) -> tuple[str, list[dict]]:
     return "\n".join(lines), unique_posts(today)[:30]
 
 
-def ask_claude(date: str, table: str, top: list[dict], all_posts: list[dict], ideas: str = "") -> str:
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        return "_（ANTHROPIC_API_KEY が未設定のため、AIの分析は省略しました）_"
+def url(p: dict) -> str:
+    return f"https://x.com/{p.get('username') or 'i'}/status/{p['id']}"
 
-    sample = "\n".join(
-        f"- [{p['group']}] ♥{p.get('public_metrics', {}).get('like_count', 0)} {p.get('text', '').replace(chr(10), ' ')[:200]}"
-        for p in all_posts[:250]
+
+def metrics(p: dict) -> str:
+    m = p.get("public_metrics", {})
+    return f"♥{m.get('like_count', 0)} 🔁{m.get('retweet_count', 0)} 💬{m.get('reply_count', 0)}"
+
+
+def numbered(posts: list[dict], n: int, start: int = 1) -> str:
+    return "\n".join(
+        f"[{i}] ({p['group']}) {metrics(p)} フォロワー{p.get('followers') or '?'} {url(p)}\n    {p.get('text', '').replace(chr(10), ' ')[:220]}"
+        for i, p in enumerate(posts[:n], start)
     )
-    prompt = f"""あなたは一棟収益物件の仕入れ・買取再販・仲介を行う不動産会社の参謀です。
-以下は {date} にX（旧Twitter）で投稿された不動産関連の投稿です。
 
-## キーワードの件数（過去7日平均との比較）
+
+PROMPT = """あなたは「電脳軍師」。株式会社ダブルチーム（一棟収益物件の仕入れ・買取再販・三為・仲介、リースバックも扱う不動産会社）の代表に、毎朝Xの不動産トレンドを報告する参謀です。
+対象日: {date}
+
+## キーワード件数（その日に取得した投稿の中での件数。過去7日平均との比較）
 {table}
 
-## 投稿（反応の大きい順）
-{sample}
+## 不動産関連の投稿（反応の大きい順。[番号] で引用できます）
+{posts}
 
-次の見出しで、日本語で簡潔にまとめてください。推測は推測と明記し、投稿にない事実は書かないこと。
-### 今日の要点（3行）
-### 目立った話題（最大5つ。話題ごとに何が言われているかを1〜2文）
-### 投資家・大家が気にしていること
-### 融資・金利まわりの空気感
-### 自社への示唆（仕入れ・出口・発信ネタに使えそうな点を最大3つ）
-### 自社に取り入れられそうな仕組み（下の「ネタ」投稿から、社内システム・教材・見える化として真似できそうなものを最大3つ。何を作れば良いかを1文で）
-
-## ネタ（業務の仕組み・見える化・AI活用の投稿）
+## 業務の仕組み・見える化・AI活用の投稿（取り入れネタ候補）
 {ideas}
+
+# 書き方のルール
+- 日本語。忙しい社長がスマホで2分で読める密度。前置き・挨拶なし。
+- 根拠になる投稿は必ず [番号](URL) の形でリンクする。投稿にない事実や数字は書かない。推測は「（推測）」と明記。
+- 政治的な不満・愚痴だけの投稿は「世論の空気」として1行にまとめ、深追いしない。株・暗号資産など不動産と無関係な話は無視。
+- 一般論は禁止。「一棟の仕入れ」「買取再販の出口」「融資打診」「リースバック」「X発信」のどれに効くかを具体的に書く。
+
+# 出力（この見出しと順番で。Markdown）
+## 🎯 今朝の結論
+3行以内。今日いちばん大事な変化と、それがダブルにとって追い風か向かい風か。
+
+## 📈 動いた話題
+最大4つ。各話題: **見出し**（追い風/向かい風/中立）→ 何が起きているか1〜2文 → 根拠リンク。急増・新出のキーワードを優先。
+
+## 🏢 一棟事業部への影響
+表で。列: 領域（仕入れ／出口・売却／融資／リースバック／発信）｜影響（高・中・低）｜一言
+
+## ✅ 今日やること
+最大3つ。各項目に ①優先度（高・中・低） ②順番 ③最初の具体的な一歩（誰が・何を・どこで）。
+
+## 💡 ダブルに取り入れたいネタ
+取り入れネタ候補から最大2つ。各: 何を作るか（1文）／誰の何が楽になるか／作る手間（小・中・大）／元ネタリンク。良いネタがなければ「今日は該当なし」。
+
+## 📣 発信ネタ（Xで反応を取れそうな切り口）
+2つ。投稿の1行目の案だけ。
 """
-    r = requests.post(
-        "https://api.anthropic.com/v1/messages",
-        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-        json={"model": MODEL, "max_tokens": 2000, "messages": [{"role": "user", "content": prompt}]},
-        timeout=120,
+
+
+def ask_claude(date: str, table: str, posts: list[dict], ideas: list[dict]) -> str:
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        return "> ⚠️ ANTHROPIC_API_KEY が未設定のため、AIの分析は省略しました。"
+    prompt = PROMPT.format(
+        date=date,
+        table=table,
+        posts=numbered(posts, 120),
+        ideas=numbered(ideas, 40, start=201) or "（なし）",
     )
-    r.raise_for_status()
-    return "".join(b.get("text", "") for b in r.json()["content"])
+    try:
+        r = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+            json={"model": MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": prompt}]},
+            timeout=300,
+        )
+        r.raise_for_status()
+        return "".join(b.get("text", "") for b in r.json()["content"])
+    except Exception as e:  # AIが失敗してもレポート自体は届ける
+        print("Claude API エラー:", e, file=sys.stderr)
+        return f"> ⚠️ AIの分析に失敗しました（{type(e).__name__}）。数字と投稿一覧のみお届けします。"
+
+
+def trend_chart(days: list[dict]) -> str:
+    """キーワード上位6つの推移を GitHub で表示できるグラフ（Mermaid）にする。"""
+    if len(days) < 2:
+        return "_（推移グラフは2日分たまってから表示されます）_"
+    latest = word_counts(days[-1])
+    words = [w for w, _ in sorted(latest.items(), key=lambda x: -x[1])[:6]]
+    labels = ", ".join(f'"{d["date"][5:]}"' for d in days)
+    lines = ["```mermaid", "xychart-beta", '    title "主要キーワードの件数推移"', f"    x-axis [{labels}]", '    y-axis "件数"']
+    legend = []
+    for w in words:
+        vals = ", ".join(str(word_counts(d).get(w, 0)) for d in days)
+        lines.append(f"    line [{vals}]")
+        legend.append(w)
+    lines.append("```")
+    return "\n".join(lines) + "\n線の順番: " + " / ".join(f"{i+1}.{w}" for i, w in enumerate(legend))
 
 
 def build_report(days: list[dict]) -> tuple[str, str]:
     today = days[-1]
     table, top = build_numbers(days)
     all_posts = unique_posts(today)
-    idea_text = "\n".join(
-        f"- ♥{p.get('public_metrics', {}).get('like_count', 0)} {p.get('text', '').replace(chr(10), ' ')[:200]}"
-        for p in unique_posts(today, idea_groups(today))[:40]
-    )
-    analysis = ask_claude(today["date"], table, top, all_posts, idea_text)
-
-    links = "\n".join(
-        f"- [{p['group']}] ♥{p.get('public_metrics', {}).get('like_count', 0)} "
-        f"🔁{p.get('public_metrics', {}).get('retweet_count', 0)} "
-        f"[@{p.get('username') or '?'}](https://x.com/{p.get('username') or 'i'}/status/{p['id']}) "
-        f"{p.get('text', '').replace(chr(10), ' ')[:80]}"
-        for p in top[:10]
-    )
     ideas = unique_posts(today, idea_groups(today))
-    idea_links = "\n".join(
-        f"- [{p['group']}] ♥{p.get('public_metrics', {}).get('like_count', 0)} "
-        f"[@{p.get('username') or '?'}](https://x.com/{p.get('username') or 'i'}/status/{p['id']}) "
-        f"{p.get('text', '').replace(chr(10), ' ')[:100]}"
-        for p in ideas[:10]
-    ) or "（該当なし）"
-    total = len(all_posts)
-    title = f"不動産トレンド {today['date']}"
+    analysis = ask_claude(today["date"], table, all_posts, ideas)
+
+    def link_list(posts: list[dict], n: int) -> str:
+        return "\n".join(
+            f"{i}. [@{p.get('username') or '?'}]({url(p)}) {metrics(p)}（{p['group']}）<br>{p.get('text', '').replace(chr(10), ' ')[:90]}"
+            for i, p in enumerate(posts[:n], 1)
+        ) or "（該当なし）"
+
+    title = f"🏯 不動産トレンド {today['date']}"
     body = f"""{analysis}
 
 ---
-## キーワード件数（取得 {total} 件）
+<details><summary>📊 数字と推移（タップで開く）</summary>
+
+{trend_chart(days)}
+
+**キーワード件数**（取得 {len(all_posts)} 件）
+
 {table}
+</details>
 
-## 反応の大きい投稿 TOP10
-{links}
+<details><summary>🔥 反応の大きい投稿 TOP10</summary>
 
-## 💡 ダブルに取り入れられそうなネタ TOP10
-{idea_links}
+{link_list(top, 10)}
+</details>
+
+<details><summary>💡 取り入れネタ候補 TOP10</summary>
+
+{link_list(ideas, 10)}
+</details>
 """
     return title, body
 
