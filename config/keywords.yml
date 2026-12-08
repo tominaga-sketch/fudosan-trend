@@ -1,11 +1,18 @@
 # 追いかけるキーワード。グループごとに1回の検索でまとめて集めます。
 # words を足したり消したりするだけで追う対象を変えられます。
 # max_posts はそのグループで1日に読む投稿の上限（費用の上限にもなります）。
+# 件数の比較は、本文を読まずにX全体の件数を数える機能（counts）で行うので、max_posts に左右されません。
 
 groups:
+  - name: 一棟
+    max_posts: 100
+    # 本業に一番近い話題。市況グループから独立させ、住宅ローンの話に埋もれないようにする
+    words: [一棟, 一棟アパート, 一棟マンション, 一棟物件]
+    must_include_one: [物件, アパート, マンション, 利回り, 大家, 投資, 収益, 売却, 融資]
+
   - name: 市況
     max_posts: 100
-    words: [一棟, 収益物件, 利回り, 不動産価格, 売れない]
+    words: [収益物件, 利回り, 不動産価格, 売れない]
     # 「利回り」が株の配当利回りを拾わないよう、不動産の語をどれか1つ必ず含める
     must_include_one: [不動産, 物件, 大家, アパート, マンション]
 
@@ -23,6 +30,10 @@ groups:
   - name: 政策・税制
     max_posts: 100
     words: [固定資産税, 相続税, 不動産 税制, 不動産 規制]
+    # 「税金を廃止しろ」だけの投稿で埋まらないよう、不動産の語をどれか1つ必ず含める
+    must_include_one: [不動産, 物件, 土地, 大家, アパート, マンション, 相続対策]
+    # バズった1投稿への返信の山で件数が跳ねるのを防ぐ
+    extra_filter: "-is:reply"
 
 # 共通条件：日本語・リポストを除く
 common_filter: "lang:ja -is:retweet"
@@ -35,7 +46,11 @@ idea_groups:
     words: [財務三表, 見える化, 可視化, 自動化, 業務改善, 社内ツール, ダッシュボード, 生成AI, ChatGPT, Claude]
     must_include_one: [不動産, 経営, 中小企業, 会社, 業務, 社長, 営業, 資金繰り]
 
-  - name: 注目アカウント
-    max_posts: 40
-    # 参考にしたい発信者。from:ユーザー名 で追加・削除できます
-    words: ["from:tonarino_cfo", "from:bloginn_shindan"]
+  # 参考にしたい発信者は1人ずつ別枠にする（まとめると投稿の多い1人が枠を埋めてしまうため）
+  - name: 注目アカウント tonarino_cfo
+    max_posts: 20
+    words: ["from:tonarino_cfo"]
+
+  - name: 注目アカウント bloginn_shindan
+    max_posts: 20
+    words: ["from:bloginn_shindan"]
