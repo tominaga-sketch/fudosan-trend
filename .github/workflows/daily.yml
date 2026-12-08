@@ -8,10 +8,16 @@ on:
     - cron: "41 22 * * *"   # 7:41
     - cron: "17 23 * * *"   # 8:17
   workflow_dispatch:         # GitHub の画面から手動でも実行できる
+    inputs:
+      report_only:
+        description: "収集はせず、最新データでレポートだけ作り直す"
+        type: boolean
+        default: false
 
 permissions:
   contents: write   # 集めたデータを data/ に保存するため
   issues: write     # レポートを Issue に投稿するため
+  models: read      # 追加のキーなしでAI（GitHub Models）を使うため
 
 jobs:
   run:
@@ -23,7 +29,9 @@ jobs:
         id: check
         run: |
           D=$(TZ=Asia/Tokyo date -d yesterday +%F)
-          if [ -f "data/$D.json" ]; then
+          if [ "${{ inputs.report_only }}" = "true" ]; then
+            echo "collect=false" >> "$GITHUB_OUTPUT"
+          elif [ -f "data/$D.json" ]; then
             echo "$D の分は取得済みなので終了します"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
@@ -36,13 +44,13 @@ jobs:
         if: steps.check.outputs.skip != 'true'
 
       - name: Xから収集
-        if: steps.check.outputs.skip != 'true'
+        if: steps.check.outputs.skip != 'true' && steps.check.outputs.collect != 'false'
         env:
           X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
         run: python src/collect.py
 
       - name: データを保存
-        if: steps.check.outputs.skip != 'true'
+        if: steps.check.outputs.skip != 'true' && steps.check.outputs.collect != 'false'
         run: |
           git config user.name "trend-bot"
           git config user.email "trend-bot@users.noreply.github.com"
