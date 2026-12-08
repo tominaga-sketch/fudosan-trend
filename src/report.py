@@ -131,28 +131,64 @@ PROMPT = """あなたは「電脳軍師」。株式会社ダブルチーム（�
 """
 
 
+def call_anthropic(prompt: str, key: str) -> str:
+    r = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+        json={"model": MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": prompt}]},
+        timeout=300,
+    )
+    r.raise_for_status()
+    return "".join(b.get("text", "") for b in r.json()["content"])
+
+
+def call_github_models(prompt: str, token: str, model: str) -> str:
+    """GitHub Actions に付いてくる GITHUB_TOKEN だけで使えるAI（追加のキー不要・無料枠）。"""
+    r = requests.post(
+        "https://models.github.ai/inference/chat/completions",
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        json={"model": model, "messages": [{"role": "user", "content": prompt}], "max_tokens": 3000, "temperature": 0.3},
+        timeout=300,
+    )
+    r.raise_for_status()
+    return r.json()["choices"][0]["message"]["content"]
+
+
+def build_prompt(date: str, table: str, posts: list[dict], ideas: list[dict], budget: int | None) -> str:
+    """budget（文字数）を超えないよう、投稿の件数と長さを調整してプロンプトを作る。"""
+    n_posts, n_ideas = (120, 40) if budget is None else (40, 12)
+    while True:
+        prompt = PROMPT.format(
+            date=date,
+            table=table,
+            posts=numbered(posts, n_posts),
+            ideas=numbered(ideas, n_ideas, start=201) or "（なし）",
+        )
+        if budget is None or len(prompt) <= budget or n_posts <= 10:
+            return prompt
+        n_posts -= 4
+        n_ideas = max(4, n_ideas - 1)
+
+
 def ask_claude(date: str, table: str, posts: list[dict], ideas: list[dict]) -> str:
     key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        return "> ⚠️ ANTHROPIC_API_KEY が未設定のため、AIの分析は省略しました。"
-    prompt = PROMPT.format(
-        date=date,
-        table=table,
-        posts=numbered(posts, 120),
-        ideas=numbered(ideas, 40, start=201) or "（なし）",
-    )
-    try:
-        r = requests.post(
-            "https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": MODEL, "max_tokens": 4000, "messages": [{"role": "user", "content": prompt}]},
-            timeout=300,
-        )
-        r.raise_for_status()
-        return "".join(b.get("text", "") for b in r.json()["content"])
-    except Exception as e:  # AIが失敗してもレポート自体は届ける
-        print("Claude API エラー:", e, file=sys.stderr)
-        return f"> ⚠️ AIの分析に失敗しました（{type(e).__name__}）。数字と投稿一覧のみお届けします。"
+    gh = os.environ.get("GITHUB_TOKEN")
+    attempts = []
+    if key:
+        attempts.append(("Claude", lambda: call_anthropic(build_prompt(date, table, posts, ideas, None), key)))
+    if gh:
+        # 無料枠は1回の入力が約8,000トークンまでなので、文字数を絞って渡す
+        for model, budget in (("openai/gpt-4.1", 6500), ("openai/gpt-4.1", 4500), ("openai/gpt-4o-mini", 4500)):
+            attempts.append((model, lambda m=model, b=budget: call_github_models(build_prompt(date, table, posts, ideas, b), gh, m)))
+    for name, fn in attempts:
+        try:
+            text = fn()
+            print("分析に使ったAI:", name)
+            return text
+        except Exception as e:  # 失敗したら次の手段へ
+            detail = getattr(getattr(e, "response", None), "text", "")[:300]
+            print(f"{name} で失敗: {e} {detail}", file=sys.stderr)
+    return "> ⚠️ AIの分析に失敗しました。数字と投稿一覧のみお届けします。"
 
 
 def trend_chart(days: list[dict]) -> str:
