@@ -37,7 +37,8 @@ groups:
     extra_filter: "-is:reply"
 
 # 共通条件：日本語・リポストを除く
-common_filter: "lang:ja -is:retweet"
+# 2026-12-25 この1アカウントの投稿は集めない。
+common_filter: "lang:ja -is:retweet -from:shibuyases2030"
 
 # ---- ここから下は「ダブルに取り入れられそうなネタ」用（kind: idea） ----
 # 件数表には出さず、レポートの「取り入れネタ」欄に反応の大きい順で並べます。
